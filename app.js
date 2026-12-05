@@ -427,7 +427,7 @@ function render(){
   const act = clients.filter(c => c.status !== "paused").sort((a,b) => (a.is_test - b.is_test) || a.name.localeCompare(b.name, "ar"));
   $("#tabs").innerHTML = tabs.map(([k,l]) => `<button data-tab="${k}" class="${cur === k ? "active" : ""}">${ico(k === "today" ? "today" : k)}<span>${l}</span>${k === "review" && pending ? `<span class="nb">${pending}</span>` : ""}</button>` +
     (k === "clients" && act.length ? `<div class="snav-sub">${act.map(c => `<a href="#" class="${ui.tab === "client" && ui.clientId === c.id ? "on" : ""}" onclick="go('client','${c.id}');return false">${c.logo_url ? clientLogo(c, 18) : `<span class="cdot ${c.type}"></span>`}${esc(c.name)}</a>`).join("")}</div>` : "")).join("");
-  $("#who").innerHTML = `<button class="whob" onclick="go('settings');ui.stab='account';render()">${avatar(me.id, 30)}<span><b>${esc(me.name || me.email)}</b><span class="tiny muted">${isAdmin() ? "Admin" : esc(me.job || "Team")}</span>${verLabel()}</span></button>`;
+  $("#who").innerHTML = `<button class="whob" onclick="go('settings');ui.stab='account';render()">${avatar(me.id, 30)}<span><b>${esc(me.name || me.email)}</b><span class="tiny muted">${isAdmin() ? "Admin" : esc(me.job || "Team")}</span>${verLabel()}</span></button>${themeBtn()}`;
   const v = $("#view");
   if (ui.tab === "client") v.innerHTML = viewClient();
   else if (ui.tab === "clients") v.innerHTML = viewClients();
@@ -4138,6 +4138,23 @@ a{color:#0b5d57;text-decoration:none;word-break:break-all}.u{font-size:.85em;fon
 Promise.all([document.fonts?document.fonts.ready:0,...[...document.images].map(i=>i.complete?0:new Promise(r=>{i.onload=i.onerror=r}))]).then(()=>{fit();setTimeout(()=>print(),500)})<\/script></body></html>`);
   win.document.close();
 }
+
+
+/* ================= Dark mode (5 Dec 2026): per-device choice for everyone (admin + team) ================= */
+// stored in localStorage "zs-theme": "dark" | "light" | missing = follow the device. Applied early by a script in <head>.
+function themeGet(){ try { const t = localStorage.getItem("zs-theme"); return t === "dark" || t === "light" ? t : "auto"; } catch(_) { return "auto"; } }
+function themeIsDark(){ const t = themeGet(); return t === "dark" || (t === "auto" && window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches); }
+function themeSet(t){
+  try { if (t === "auto") localStorage.removeItem("zs-theme"); else localStorage.setItem("zs-theme", t); } catch(_){}
+  if (t === "auto") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+  render();
+}
+function themeToggle(){ themeSet(themeIsDark() ? "light" : "dark"); }
+function themeBtn(){ const d = themeIsDark(); return `<button class="thb" onclick="themeToggle()" title="${d ? "الوضع الفاتح" : "الوضع الداكن (Dark mode)"}" aria-label="${d ? "الوضع الفاتح" : "الوضع الداكن"}">${d ? "☀️" : "🌙"}</button>`; }
+function themeCard(){ const t = themeGet(), b = (k, l) => `<button class="${t === k ? "on" : ""}" onclick="themeSet('${k}')">${l}</button>`;
+  return `<div class="card" style="max-width:520px;margin-top:14px"><b>شكل السيستم</b><div class="tiny muted" style="margin:2px 0 10px">الاختيار ده على الجهاز ده بس.</div><div class="thseg">${b("light","☀️ فاتح")}${b("dark","🌙 داكن")}${b("auto","تلقائي زي الجهاز")}</div></div>`; }
+{ const _sa = settingsAccount; settingsAccount = function(){ return _sa.apply(this, arguments) + themeCard(); }; }
+if (window.matchMedia) { try { matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (themeGet() === "auto" && typeof me !== "undefined" && me) render(); }); } catch(_){} }
 
 const APP_SHELL = "<div class=\"wrap\"><header class=\"top\"><span class=\"brand\" aria-label=\"\u0632\u064a\u0627\u062f \u0625\u0628\u0631\u0627\u0647\u064a\u0645\"><svg width=\"28\" height=\"28\" viewBox=\"0 0 48 48\" aria-hidden=\"true\"><rect class=\"zm-ink\" x=\"0\" y=\"28\" width=\"12\" height=\"20\" rx=\"2\"/><rect class=\"zm-brand\" x=\"18\" y=\"16\" width=\"12\" height=\"32\" rx=\"2\"/><rect class=\"zm-signal\" x=\"36\" y=\"0\" width=\"12\" height=\"12\" rx=\"2\"/><rect class=\"zm-brand\" x=\"36\" y=\"15\" width=\"12\" height=\"33\" rx=\"2\"/></svg><span class=\"nm\">\u0632\u064a\u0627\u062f \u0625\u0628\u0631\u0627\u0647\u064a\u0645</span><span class=\"sub\">\u00b7 \u0633\u064a\u0633\u062a\u0645 \u0627\u0644\u0634\u063a\u0644</span></span><nav class=\"tabs\" id=\"tabs\"></nav><span class=\"spacer\"></span><div id=\"who\"></div></header><main id=\"view\"><div class=\"card empty\">\u0628\u064a\u062d\u0645\u0651\u0644\u2026</div></main></div>";
 start();

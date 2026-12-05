@@ -130,7 +130,7 @@ function render(){
   const act = clients.filter(c => c.status !== "paused").sort((a,b) => (a.is_test - b.is_test) || a.name.localeCompare(b.name, "ar"));
   $("#tabs").innerHTML = tabs.map(([k,l]) => `<button data-tab="${k}" class="${cur === k ? "active" : ""}">${ico(k === "today" ? "today" : k)}<span>${l}</span>${k === "review" && pending ? `<span class="nb">${pending}</span>` : ""}</button>` +
     (k === "clients" && act.length ? `<div class="snav-sub">${act.map(c => `<a href="#" class="${ui.tab === "client" && ui.clientId === c.id ? "on" : ""}" onclick="go('client','${c.id}');return false">${c.logo_url ? clientLogo(c, 18) : `<span class="cdot ${c.type}"></span>`}${esc(c.name)}</a>`).join("")}</div>` : "")).join("");
-  $("#who").innerHTML = `<button class="whob" onclick="go('settings');ui.stab='account';render()">${avatar(me.id, 30)}<span><b>${esc(me.name || me.email)}</b><span class="tiny muted">${isAdmin() ? "Admin" : esc(me.job || "Team")}</span>${verLabel()}</span></button>`;
+  $("#who").innerHTML = `<button class="whob" onclick="go('settings');ui.stab='account';render()">${avatar(me.id, 30)}<span><b>${esc(me.name || me.email)}</b><span class="tiny muted">${isAdmin() ? "Admin" : esc(me.job || "Team")}</span>${verLabel()}</span></button>${themeBtn()}`;
   const v = $("#view");
   if (ui.tab === "client") v.innerHTML = viewClient();
   else if (ui.tab === "clients") v.innerHTML = viewClients();
@@ -3841,3 +3841,20 @@ a{color:#0b5d57;text-decoration:none;word-break:break-all}.u{font-size:.85em;fon
 Promise.all([document.fonts?document.fonts.ready:0,...[...document.images].map(i=>i.complete?0:new Promise(r=>{i.onload=i.onerror=r}))]).then(()=>{fit();setTimeout(()=>print(),500)})<\/script></body></html>`);
   win.document.close();
 }
+
+
+/* ================= Dark mode (5 Dec 2026): per-device choice for everyone (admin + team) ================= */
+// stored in localStorage "zs-theme": "dark" | "light" | missing = follow the device. Applied early by a script in <head>.
+function themeGet(){ try { const t = localStorage.getItem("zs-theme"); return t === "dark" || t === "light" ? t : "auto"; } catch(_) { return "auto"; } }
+function themeIsDark(){ const t = themeGet(); return t === "dark" || (t === "auto" && window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches); }
+function themeSet(t){
+  try { if (t === "auto") localStorage.removeItem("zs-theme"); else localStorage.setItem("zs-theme", t); } catch(_){}
+  if (t === "auto") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+  render();
+}
+function themeToggle(){ themeSet(themeIsDark() ? "light" : "dark"); }
+function themeBtn(){ const d = themeIsDark(); return `<button class="thb" onclick="themeToggle()" title="${d ? "الوضع الفاتح" : "الوضع الداكن (Dark mode)"}" aria-label="${d ? "الوضع الفاتح" : "الوضع الداكن"}">${d ? "☀️" : "🌙"}</button>`; }
+function themeCard(){ const t = themeGet(), b = (k, l) => `<button class="${t === k ? "on" : ""}" onclick="themeSet('${k}')">${l}</button>`;
+  return `<div class="card" style="max-width:520px;margin-top:14px"><b>شكل السيستم</b><div class="tiny muted" style="margin:2px 0 10px">الاختيار ده على الجهاز ده بس.</div><div class="thseg">${b("light","☀️ فاتح")}${b("dark","🌙 داكن")}${b("auto","تلقائي زي الجهاز")}</div></div>`; }
+{ const _sa = settingsAccount; settingsAccount = function(){ return _sa.apply(this, arguments) + themeCard(); }; }
+if (window.matchMedia) { try { matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (themeGet() === "auto" && typeof me !== "undefined" && me) render(); }); } catch(_){} }
