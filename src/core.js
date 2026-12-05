@@ -5,6 +5,8 @@ const JOBS = ["Media Buyer","Editor","Designer","Motion","UI","SEO","Programming
 let sb = null;
 
 /* ================= State ================= */
+let GR = {};                  // member_grants: extra per-member access (visa, library), set by admin
+const can = g => isAdmin() || !!(me && GR[me.id] && GR[me.id][g]);
 let me = null;                // my profile
 let profiles = [], clients = [], members = [], tasks = [], ST = {};
 const M = {}, Mload = {};
@@ -55,6 +57,7 @@ async function loadAll(){
   profiles = p; clients = c; members = m; tasks = t.map(mapTask);
   ST = {}; for (const r of s) ST[r.task_id + "|" + r.day] = r;
   me = profiles.find(x => x.id === me.id) || me;
+  try { const g = await q(sb.from("member_grants").select("*"), "grants"); GR = {}; for (const r of g) GR[r.user_id] = r; } catch(e){ GR = {}; }
 }
 async function loadMetrics(cid, force){
   if (!canSeeNumbers(cid) && !isAdmin()) { const c = clientById(cid); if (!c || !myPlatforms(c).length) return; }
@@ -358,6 +361,9 @@ function openMember(pid){
     ${clients.map((c, i) => `<div class="mrow"><label class="check" style="margin:0;min-width:150px"><input type="checkbox" ${MF.rows[i].on ? "checked" : ""} onchange="MF.rows[${i}].on=this.checked;this.closest('.mrow').classList.toggle('off',!this.checked)"> <b>${esc(c.name)}</b></label>
       <div class="mrow-opts">${plats(c).map(pp => `<label class="pchk"><input type="checkbox" ${MF.rows[i].platforms.includes(pp.name) ? "checked" : ""} onchange="MF.rows[${i}].platforms=this.checked?[...MF.rows[${i}].platforms,'${jsq(pp.name)}']:MF.rows[${i}].platforms.filter(x=>x!=='${jsq(pp.name)}')">${badge(pp.name)}</label>`).join("")}
       <label class="check" style="margin:0"><input type="checkbox" ${MF.rows[i].see ? "checked" : ""} onchange="MF.rows[${i}].see=this.checked"> يشوف نتايج العميل كلها</label><label class="check" style="margin:0"><input type="checkbox" ${MF.rows[i].files ? "checked" : ""} onchange="MF.rows[${i}].files=this.checked"> الملفات</label></div></div>`).join("") || `<div class="small muted">مفيش عملاء لسه.</div>`}</div>
+    <div class="section"><h3>صلاحيات زيادة</h3><p class="tiny muted" style="margin:4px 0 8px">قراية بس، مش هيقدر يضيف أو يعدّل أو يمسح.</p>
+      <label class="check"><input type="checkbox" id="mfVisa" ${GR[pid] && GR[pid].visa ? "checked" : ""}> Visa: يشوف كروت العملاء اللي شغال عليهم (هيحتاج كلمة سر الفيزا منك)</label>
+      <label class="check"><input type="checkbox" id="mfLib" ${GR[pid] && GR[pid].library ? "checked" : ""}> Library: يشوف تاب الـ Sheets</label></div>
     <div class="actions"><button class="btn danger sm" onclick="removeMember('${pid}')">شيله من الفريق</button><button class="btn sm" onclick="openSetPass('${pid}')">🔑 غيّر الباسورد</button><span class="spacer"></span><button class="btn" onclick="closeModal()">إلغاء</button><button class="btn primary" onclick="saveMember()">حفظ</button></div>`, true);
   document.querySelectorAll(".mrow").forEach((el, i) => el.classList.toggle("off", !MF.rows[i].on));
 }
@@ -368,6 +374,7 @@ async function saveMember(){
     const drop = MF.rows.filter(r => !r.on).map(r => r.cid);
     if (drop.length) await q(sb.from("client_members").delete().eq("user_id", MF.pid).in("client_id", drop), "drop");
     if (keep.length) await q(sb.from("client_members").upsert(keep), "keep");
+    await q(sb.from("member_grants").upsert({ user_id:MF.pid, visa: $("#mfVisa").checked, library: $("#mfLib").checked, updated_at: new Date().toISOString() }), "grants");
     await loadAll(); closeModal(); render(); toast("اتحفظ ✓");
   } catch(e){ toast("ماتحفظش: " + (e.message || e)); }
 }
@@ -1059,7 +1066,7 @@ function clientViews(c, see, mp){
     if (see) R.push({ k:"total", l:"Total", sub:"العميل كله" });
   }
   if (canFiles(c.id)) O.push({ k:"files", l:"Files", sub:"لينكات وملفات العميل" });
-  if (isAdmin()) O.push({ k:"visa", l:"Visa", sub:"بيانات الكروت · ليك انت بس" });
+  if (can("visa")) O.push({ k:"visa", l:"Visa", sub: isAdmin() ? "بيانات الكروت · ليك انت بس" : "كروت العميل · قراية بس" });
   if (isAdmin()) O.push({ k:"access", l:"Access", sub:"إيميلات وباسووردات · ليك انت بس" });
   O.push({ k:"notes", l:"Notes", sub: isAdmin() ? "التأخيرات والمشاكل بالتاريخ" : "ملاحظاتك على العميل" });
   O.push({ k:"deliv", l:"Deliveries", sub: isAdmin() ? "التسليمات اللي اتعملت" : "تسليماتك على العميل" });
@@ -1100,7 +1107,7 @@ function clientPanel(c, ym, v, see, mp){
   if (v.k === "mplan") return mediaPlanView(c);
   if (v.k === "camps") return campaignsView(c);
   if (v.k === "notes") return clientNotesView(c);
-  if (v.k === "visa") return isAdmin() ? visaView(c) : "";
+  if (v.k === "visa") return can("visa") ? visaView(c) : "";
   if (v.k === "access") return isAdmin() ? accessView(c) : "";
   if (v.k === "deliv") return head("Deliveries", "كل اللي اتسلّم على العميل ده: اللينكات والملفات، مين سلّمها وإمتى") + delivBlock(c);
   if (v.k === "tasks") {
@@ -2313,20 +2320,22 @@ async function decCards(cid){ for (const r of CARDS[cid] || []) { try { r.dec = 
 function vTouch(){ clearTimeout(VLOCKT); VLOCKT = setTimeout(() => vLock(true), 15 * 60 * 1000); }
 function vLock(auto){ VKEY = null; VSHOW = {}; Object.values(CARDS).forEach(l => l.forEach(r => r.dec = null)); Object.values(ACC).forEach(l => l.forEach(r => r.dec = null)); ASHOW = {}; clearTimeout(VLOCKT); render(); if (auto) toast("الفيزا اتقفلت لوحدها بعد 15 دقيقة 🔒"); }
 function visaView(c){
-  let h = `<div class="cv-head"><div><h2>Visa</h2><div class="ph-sub">كروت العميل · ليك انت بس، الفريق مش بيشوفها</div></div>${VKEY ? `<div class="row" style="gap:6px"><button class="btn sm ghost" onclick="vLock()">🔒 اقفل</button><button class="btn sm primary" onclick="openCard('${c.id}')">+ فيزا</button></div>` : ""}</div>`;
+  let h = `<div class="cv-head"><div><h2>Visa</h2><div class="ph-sub">${isAdmin() ? "كروت العميل · ليك انت بس، والفريق مش بيشوفها إلا اللي إنت مدّيله الصلاحية" : "كروت العميل · قراية ونسخ بس"}</div></div>${VKEY ? `<div class="row" style="gap:6px"><button class="btn sm ghost" onclick="vLock()">🔒 اقفل</button>${isAdmin() ? `<button class="btn sm primary" onclick="openCard('${c.id}')">+ فيزا</button>` : ""}</div>` : ""}</div>`;
   if (VAULT === undefined) { loadVault(); return h + `<div class="card empty">بيحمّل…</div>`; }
+  if (!VAULT && !isAdmin()) return h + `<div class="card empty">زياد لسه ماعملش كلمة سر للفيزا.</div>`;
   if (!VAULT) return h + `<div class="vbox"><h3>اعمل كلمة سر للفيزا</h3><p class="small muted">بيانات الكروت بتتشفّر بكلمة السر دي قبل ما تتحفظ، فحتى لو حد وصل للسيرفر مش هيقدر يقراها. خليها غير باسورد السيستم واحفظها عندك، <b>لو نسيتها الكروت المتسجلة مش هترجع</b> وهتحتاج تدخلها تاني.</p>
     <label class="f">كلمة السر (8 حروف على الأقل)</label><input class="inp" type="password" id="vp1" autocomplete="new-password">
     <label class="f">اكتبها تاني</label><input class="inp" type="password" id="vp2" autocomplete="new-password" onkeydown="if(event.key==='Enter')vSetup()">
     <button class="btn primary" style="margin-top:12px" onclick="vSetup()">احفظ كلمة السر</button></div>`;
   if (!VKEY) return h + `<div class="vbox"><h3>🔒 الفيزا مقفولة</h3><p class="small muted">اكتب كلمة سر الفيزا علشان تشوف الكروت. بتتقفل لوحدها بعد 15 دقيقة أو لما تقفل الصفحة.</p>
-    <input class="inp" type="password" id="vpU" autocomplete="current-password" placeholder="كلمة سر الفيزا" onkeydown="if(event.key==='Enter')vUnlock('${c.id}')"><div class="row" style="margin-top:10px;gap:8px"><button class="btn primary" onclick="vUnlock('${c.id}')">افتح</button><span class="spacer"></span><a href="#" class="tiny muted" onclick="vForgot();return false">نسيت كلمة السر؟</a></div>
+    <input class="inp" type="password" id="vpU" autocomplete="current-password" placeholder="كلمة سر الفيزا" onkeydown="if(event.key==='Enter')vUnlock('${c.id}')"><div class="row" style="margin-top:10px;gap:8px"><button class="btn primary" onclick="vUnlock('${c.id}')">افتح</button><span class="spacer"></span>${isAdmin() ? "" : "<span class=\"tiny muted\">كلمة السر خدها من زياد</span>"}<a href="#" class="tiny muted" style="${isAdmin() ? "" : "display:none"}" onclick="vForgot();return false">نسيت كلمة السر؟</a></div>
     ${CARDS[c.id] && CARDS[c.id].length ? `<div class="tiny muted" style="margin-top:12px">${CARDS[c.id].length} ${CARDS[c.id].length === 1 ? "كارت" : "كروت"} متسجلة: ${CARDS[c.id].map(r => `${esc(r.label || "فيزا")} •••• ${esc(r.last4 || "")}`).join(" · ")}</div>` : ""}</div>`;
   if (!CARDS[c.id]) { loadCards(c.id); return h + `<div class="card empty">بيحمّل…</div>`; }
   vTouch();
   const list = CARDS[c.id];
+  if (!list.length && !isAdmin()) return h + `<div class="card empty">مفيش كروت متسجلة للعميل ده.</div>`;
   if (!list.length) return h + `<div class="mp-empty"><h3>مفيش كروت لسه</h3><p class="small muted">ضيف فيزا العميل: الاسم على الكارت، والرقم، وتاريخ الانتهاء، والـ CVV.</p><button class="btn primary" onclick="openCard('${c.id}')">+ أضف فيزا</button></div>`;
-  return h + `<div class="vgrid">${list.map(r => visaCard(c, r)).join("")}</div><div class="tiny muted" style="margin-top:10px">🔒 كل البيانات متشفّرة بكلمة سر الفيزا. <a href="#" onclick="vChangePass('${c.id}');return false">غيّر كلمة السر</a></div>`;
+  return h + `<div class="vgrid">${list.map(r => visaCard(c, r)).join("")}</div><div class="tiny muted" style="margin-top:10px">🔒 كل البيانات متشفّرة بكلمة سر الفيزا.${isAdmin() ? ` <a href="#" onclick="vChangePass('${c.id}');return false">غيّر كلمة السر</a>` : ""}</div>`;
 }
 function visaCard(c, r){
   const d = r.dec || {}, sh = VSHOW[r.id], num = String(d.number || "").replace(/\D/g, "");
@@ -2339,7 +2348,7 @@ function visaCard(c, r){
       <div class="vrow2" dir="ltr"><div><span>CARD HOLDER</span><b>${esc(d.name || "—")} ${d.name ? cp(d.name, "الاسم") : ""}</b></div><div><span>EXPIRES</span><b>${esc(d.exp || "—")} ${d.exp ? cp(d.exp, "التاريخ") : ""}</b></div><div><span>CVV</span><b>${sh ? esc(d.cvv || "—") : "•••"} ${d.cvv ? cp(d.cvv, "الـ CVV") : ""}</b></div></div>
     </div>
     ${d.note ? `<div class="small muted" dir="auto" style="margin:6px 2px 0">${esc(d.note)}</div>` : ""}
-    <div class="row" style="gap:6px;margin-top:8px"><button class="btn xs" onclick="VSHOW['${r.id}']=!VSHOW['${r.id}'];render()">${sh ? "🙈 اخفي" : "👁 اظهر"}</button><button class="btn xs ghost" onclick="openCard('${c.id}','${r.id}')">✏️ تعديل</button><span class="spacer"></span><button class="btn xs ghost" onclick="delCard('${c.id}','${r.id}')">🗑</button></div></div>`;
+    <div class="row" style="gap:6px;margin-top:8px"><button class="btn xs" onclick="VSHOW['${r.id}']=!VSHOW['${r.id}'];render()">${sh ? "🙈 اخفي" : "👁 اظهر"}</button>${isAdmin() ? `<button class="btn xs ghost" onclick="openCard('${c.id}','${r.id}')">✏️ تعديل</button><span class="spacer"></span><button class="btn xs ghost" onclick="delCard('${c.id}','${r.id}')">🗑</button>` : ""}</div></div>`;
 }
 function vCopy(b, l){ const v = decodeURIComponent(escape(atob(b))); navigator.clipboard.writeText(v).then(() => { toast(`اتنسخ ${l} ✓`); }, () => toast("مقدرتش أنسخ")); vTouch(); }
 async function vSetup(){
@@ -3610,14 +3619,14 @@ function libSrc(u){
 }
 function viewLibrary(){
   if (!LIB) { loadLib(); return pageHead("Library", "") + `<div class="card empty">بيحمّل…</div>`; }
-  if (!isAdmin()) ui.libTab = "creative"; else if (!ui.libTab) ui.libTab = "sheet";
+  if (!can("library")) ui.libTab = "creative"; else if (!ui.libTab) ui.libTab = isAdmin() ? "sheet" : "creative";
   const k = ui.libTab, qs = (ui.libQ || "").trim().toLowerCase();
   const all = LIB.filter(x => x.kind === k);
   const niches = [...new Set(LIB.filter(x => x.kind === "creative" && x.niche).map(x => x.niche.trim()))].sort((a,b) => a.localeCompare(b, "ar"));
   if (ui.libNiche && !niches.includes(ui.libNiche)) ui.libNiche = "";
   const list = all.filter(x => (k !== "creative" || !ui.libNiche || (x.niche||"").trim() === ui.libNiche) && (!qs || [x.url, x.name, x.note, x.niche].join(" ").toLowerCase().includes(qs)));
-  const tabs = isAdmin() ? `<div class="stabs"><button class="${k === "sheet" ? "on" : ""}" onclick="ui.libTab='sheet';ui.libQ='';render()">Sheets <span class="tiny muted">${LIB.filter(x => x.kind === "sheet").length}</span></button><button class="${k === "creative" ? "on" : ""}" onclick="ui.libTab='creative';ui.libQ='';render()">Creative library <span class="tiny muted">${LIB.filter(x => x.kind === "creative").length}</span></button></div>` : "";
-  const add = k === "sheet"
+  const tabs = can("library") ? `<div class="stabs"><button class="${k === "sheet" ? "on" : ""}" onclick="ui.libTab='sheet';ui.libQ='';render()">Sheets <span class="tiny muted">${LIB.filter(x => x.kind === "sheet").length}</span></button><button class="${k === "creative" ? "on" : ""}" onclick="ui.libTab='creative';ui.libQ='';render()">Creative library <span class="tiny muted">${LIB.filter(x => x.kind === "creative").length}</span></button></div>` : "";
+  const add = k === "sheet" && !isAdmin() ? "" : k === "sheet"
     ? `<div class="lib-add"><input class="inp" id="lbU" placeholder="لينك الشيت" dir="ltr"><input class="inp" id="lbN" placeholder="ده إيه؟ (مثلاً: ستراكشر Search لعميل X)" dir="auto" onkeydown="if(event.key==='Enter')libAdd()"><button class="btn primary" onclick="libAdd()">+ ضيف</button></div>`
     : `<div class="lib-add c"><input class="inp" id="lbU" placeholder="لينك الكرييتف" dir="ltr"><input class="inp" id="lbN" placeholder="الاسم" dir="auto"><input class="inp" id="lbH" placeholder="النيتش (مثلاً: عطور)" dir="auto" list="lbNiches" value="${esc(ui.libNiche || "")}" onkeydown="if(event.key==='Enter')libAdd()"><datalist id="lbNiches">${niches.map(n => `<option value="${esc(n)}">`).join("")}</datalist><button class="btn primary" onclick="libAdd()">+ ضيف</button></div>`;
   const chips = k === "creative" && niches.length ? `<div class="lib-chips"><button class="${!ui.libNiche ? "on" : ""}" onclick="ui.libNiche='';render()">الكل <span>${all.length}</span></button>${niches.map(n => `<button class="${ui.libNiche === n ? "on" : ""}" onclick="ui.libNiche='${esc(jsq(n))}';render()">${esc(n)} <span>${all.filter(x => (x.niche||"").trim() === n).length}</span></button>`).join("")}</div>` : "";
@@ -3626,8 +3635,8 @@ function viewLibrary(){
         <div class="tiny muted"><span class="lib-src">${esc(libSrc(normUrl(it.url)))}</span> · ${fmtShort(keyOf(new Date(it.created_at)))}</div></div>
       <button class="btn xs ghost" onclick="libCopy('${it.id}')" title="انسخ اللينك">نسخ</button>${libCanEdit(it) ? `<button class="btn xs ghost" onclick="libEdit('${it.id}')">تعديل</button>` : ""}</div>`;
   const empty = all.length ? `<div class="empty small">مفيش نتايج.</div>` : `<div class="empty small">${k === "sheet" ? "لسه مفيش شيتات. حط اللينك واكتب قدامه ده إيه." : "لسه مفيش كرييتفز. حط اللينك والاسم والنيتش."}</div>`;
-  return pageHead("Library", k === "sheet" ? "كل شيتاتك في مكان واحد. بتظهرلك إنت بس." : "مكتبة كرييتفز للإلهام، متقسمة بالنيتش" + (isAdmin() ? ". الفريق بيشوفها ويقدر يضيف." : "."))
-    + tabs + `<div class="card">${add}</div>` + chips
+  return pageHead("Library", k === "sheet" ? (isAdmin() ? "كل شيتاتك في مكان واحد. بتظهرلك إنت بس واللي مدّيله الصلاحية." : "شيتات زياد · قراية بس.") : "مكتبة كرييتفز للإلهام، متقسمة بالنيتش" + (isAdmin() ? ". الفريق بيشوفها ويقدر يضيف." : "."))
+    + tabs + (add ? `<div class="card">${add}</div>` : "") + chips
     + `<div class="row" style="margin:14px 0 8px"><input class="search" placeholder="دوّر…" value="${esc(ui.libQ || "")}" oninput="ui.libQ=this.value;libRedraw()" id="lbQ"><span class="tiny muted">${list.length} من ${all.length}</span></div>`
     + `<div class="card lib-list">${list.map(row).join("") || empty}</div>`;
 }
