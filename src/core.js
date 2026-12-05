@@ -40,7 +40,7 @@ const assigneeOf = t => t.assigneeId || (profiles.find(p => p.role === "admin") 
 const isMine = t => me && (t.assigneeId === me.id || (!t.assigneeId && isAdmin()));
 
 /* ================= Data ================= */
-function mapTask(r){ return { id:r.id, clientId:r.client_id, assigneeId:r.assignee_id, title:r.title, kind:r.kind, repeat:r.repeat, days:r.days||[], every:r.every, monthDay:r.month_day, date:r.date, time:r.time, note:r.note, brief:r.brief, needsReview:r.needs_review, skipFriday:r.skip_friday, paused:r.paused, created:r.created }; }
+function mapTask(r){ return { id:r.id, clientId:r.client_id, assigneeId:r.assignee_id, title:r.title, kind:r.kind, repeat:r.repeat, days:r.days||[], every:r.every, monthDay:r.month_day, date:r.date, time:r.time, note:r.note, brief:r.brief, needsReview:r.needs_review, skipFriday:r.skip_friday, paused:r.paused, created:r.created, createdBy:r.created_by }; }
 function taskToDb(t){ return { client_id:t.clientId||null, assignee_id:t.assigneeId||null, title:t.title, kind:t.kind||null, repeat:t.repeat, days:t.days||[], every:t.every||null, month_day:t.monthDay||null, date:t.date||null, time:t.time||null, note:t.note||null, brief:t.brief||null, needs_review:!!t.needsReview, skip_friday:!!t.skipFriday, paused:!!t.paused }; }
 function mapMetric(r){ return { id:r.id, d:r.d, p:r.p, dep:r.dep||"", s:+r.s||0, ca:+r.ca||0, ms:+r.ms||0, ld:+r.ld||0, in:+r.ins||0, bk:+r.bk||0, bv:+r.bv||0, o:+r.o||0, sl:+r.sl||0, by:r.entered_by, reviewed:r.reviewed }; }
 async function q(promise, label){ const { data, error } = await promise; if (error) { console.error(label, error); throw error; } return data; }
@@ -213,7 +213,7 @@ function taskRow(t, dk, cid){
   const canTick = mine && !(t.needsReview && !isAdmin());
   const box = canTick ? `<input type="checkbox" ${closed ? "checked" : ""} onchange="toggleDone('${t.id}','${dk}'${cid ? `,'${cid}'` : ""})" aria-label="خلصت">` : `<span class="tbox ${closed ? "on" : state === "submitted" ? "half" : ""}"></span>`;
   return `<div class="task ${closed ? "done" : ""}">${box}
-    <div class="t"><div class="title">${esc(t.title)} ${stateChip}</div>
+    <div class="t"><div class="title">${esc(t.title)} ${stateChip}${isAdmin() && t.createdBy && t.createdBy !== me.id && t.createdBy === t.assigneeId ? ` <span class="chip grey" title="التاسك ده سجّله بنفسه">سجّلها ${esc(String(personName(t.createdBy)).split(" ")[0])}</span>` : ""}</div>
       <div class="meta">${isAdmin() && t.assigneeId && t.assigneeId !== me.id ? `${avatar(t.assigneeId, 16)} ${esc(personName(t.assigneeId))} · ` : ""}${t.time ? esc(t.time) + " · " : ""}${esc(repeatText(t))}${t.note ? " · " + esc(t.note) : ""}</div>
       ${t.brief ? `<div class="brief">${briefHtml(t.brief)}</div>` : ""}
       ${state === "returned" && st.review_note ? `<div class="brief bad">↩︎ ${esc(st.review_note)}</div>` : ""}</div>
@@ -363,7 +363,8 @@ function openMember(pid){
       <label class="check" style="margin:0"><input type="checkbox" ${MF.rows[i].see ? "checked" : ""} onchange="MF.rows[${i}].see=this.checked"> يشوف نتايج العميل كلها</label><label class="check" style="margin:0"><input type="checkbox" ${MF.rows[i].files ? "checked" : ""} onchange="MF.rows[${i}].files=this.checked"> الملفات</label></div></div>`).join("") || `<div class="small muted">مفيش عملاء لسه.</div>`}</div>
     <div class="section"><h3>صلاحيات زيادة</h3><p class="tiny muted" style="margin:4px 0 8px">قراية بس، مش هيقدر يضيف أو يعدّل أو يمسح.</p>
       <label class="check"><input type="checkbox" id="mfVisa" ${GR[pid] && GR[pid].visa ? "checked" : ""}> Visa: يشوف كروت العملاء اللي شغال عليهم (هيحتاج كلمة سر الفيزا منك)</label>
-      <label class="check"><input type="checkbox" id="mfLib" ${GR[pid] && GR[pid].library ? "checked" : ""}> Library: يشوف تاب الـ Sheets</label></div>
+      <label class="check"><input type="checkbox" id="mfLib" ${GR[pid] && GR[pid].library ? "checked" : ""}> Library: يشوف تاب الـ Sheets</label>
+      <label class="check"><input type="checkbox" id="mfToday" ${GR[pid] && GR[pid].today ? "checked" : ""}> Today: يسجّل بنفسه التاسكات اللي عملها في اليوم، وتظهرلك في Today باسمه</label></div>
     <div class="actions"><button class="btn danger sm" onclick="removeMember('${pid}')">شيله من الفريق</button><button class="btn sm" onclick="openSetPass('${pid}')">🔑 غيّر الباسورد</button><span class="spacer"></span><button class="btn" onclick="closeModal()">إلغاء</button><button class="btn primary" onclick="saveMember()">حفظ</button></div>`, true);
   document.querySelectorAll(".mrow").forEach((el, i) => el.classList.toggle("off", !MF.rows[i].on));
 }
@@ -374,7 +375,7 @@ async function saveMember(){
     const drop = MF.rows.filter(r => !r.on).map(r => r.cid);
     if (drop.length) await q(sb.from("client_members").delete().eq("user_id", MF.pid).in("client_id", drop), "drop");
     if (keep.length) await q(sb.from("client_members").upsert(keep), "keep");
-    await q(sb.from("member_grants").upsert({ user_id:MF.pid, visa: $("#mfVisa").checked, library: $("#mfLib").checked, updated_at: new Date().toISOString() }), "grants");
+    await q(sb.from("member_grants").upsert({ user_id:MF.pid, visa: $("#mfVisa").checked, library: $("#mfLib").checked, today: $("#mfToday").checked, updated_at: new Date().toISOString() }), "grants");
     await loadAll(); closeModal(); render(); toast("اتحفظ ✓");
   } catch(e){ toast("ماتحفظش: " + (e.message || e)); }
 }
@@ -1190,6 +1191,7 @@ function myTaskCard(t, dk, extra){
   if (t.kind === "metrics" && c && !closed) action = `<button class="btn sm primary" onclick="openEntry('${c.id}','${addDaysK(dk,-1)}','${t.id}','${dk}')">✍️ سجّل الأرقام</button>`;
   else if (t.needsReview && !closed && state !== "submitted") action = `<button class="btn sm primary" onclick="openSubmit('${t.id}','${dk}')">${state === "returned" ? "↩︎ سلّم تاني" : "سلّم ↑"}</button>`;
   else if (!t.needsReview) action = `<button class="btn sm ${closed ? "" : "primary"}" onclick="toggleDone('${t.id}','${dk}')">${closed ? "↺ رجّعها" : "✓ خلصت"}</button>`;
+  if (can("today") && !isAdmin() && t.createdBy === me.id) action += `<button class="btn sm ghost" onclick="openSelfTask('${t.id}')">تعديل</button>`;
   const tag = state === "submitted" ? `<span class="chip amb">مستني مراجعة زياد</span>` : state === "approved" ? `<span class="chip ok">اتعتمد ✓</span>` : state === "done" ? `<span class="chip ok">خلصت ✓</span>` : state === "returned" ? `<span class="chip warn">اترجعتلك</span>` : "";
   return `<div class="mt${closed ? " done" : ""}${state === "returned" ? " ret" : ""}">
     <div class="mt-main">
@@ -1212,7 +1214,7 @@ function viewMyTasks(){
   const done = due.filter(t => stateIn(t) === "done" || stateIn(t) === "approved");
   const doneN = due.filter(t => isDone(t.id, dk)).length, pct = due.length ? Math.round(doneN / due.length * 100) : 0;
   const rel = dk === tk ? "النهارده" : dk === addDaysK(tk,1) ? "بكرة" : dk === addDaysK(tk,-1) ? "امبارح" : "";
-  let h = pageHead("My Tasks", `أهلاً ${esc(String(me.name || "").split(" ")[0])} 👋`);
+  let h = pageHead("My Tasks", `أهلاً ${esc(String(me.name || "").split(" ")[0])} 👋`, can("today") ? `<button class="btn primary sm" onclick="openSelfTask()">+ سجّل تاسك عملته</button>` : "");
   h += `<div class="mt-bar">
     <div class="daynav"><button class="btn xs" onclick="ui.date=addDaysK(ui.date,1);render()" aria-label="اليوم اللي بعده">›</button><b>${rel ? rel + " · " : ""}${fmtDate(fromKey(dk))}</b><button class="btn xs" onclick="ui.date=addDaysK(ui.date,-1);render()" aria-label="اليوم اللي قبله">‹</button>${dk !== tk ? `<button class="btn xs ghost" onclick="ui.date=todayK();render()">النهارده</button>` : ""}</div>
     <span class="spacer"></span>
@@ -3867,3 +3869,37 @@ function themeCard(){ const t = themeGet(), b = (k, l) => `<button class="${t ==
   return `<div class="card" style="max-width:520px;margin-top:14px"><b>شكل السيستم</b><div class="tiny muted" style="margin:2px 0 10px">الاختيار ده على الجهاز ده بس.</div><div class="thseg">${b("light","☀️ فاتح")}${b("dark","🌙 داكن")}${b("auto","تلقائي زي الجهاز")}</div></div>`; }
 { const _sa = settingsAccount; settingsAccount = function(){ return _sa.apply(this, arguments) + themeCard(); }; }
 if (window.matchMedia) { try { matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (themeGet() === "auto" && typeof me !== "undefined" && me) render(); }); } catch(_){} }
+
+
+/* ================= Self-logged tasks (5 Dec 2026): members with the "today" grant log what they did ================= */
+// one-off task assigned to himself (created_by = him), on one of his clients or general; shows in Zyad's Today with his avatar + "سجّلها <name>"
+function openSelfTask(id){
+  const t = id ? tasks.find(x => x.id === id) : null, dk = t ? t.date : ui.date;
+  const mine = clients.filter(c => myMembership(c.id) && c.status !== "paused");
+  const done = t ? isDone(t.id, t.date) : true;
+  openModal(`<h2>${t ? "تعديل التاسك" : "سجّل تاسك عملته"}</h2>
+    <label class="f">العميل</label><select class="inp" id="slC"><option value="">عام (مش لعميل)</option>${mine.map(c => `<option value="${c.id}" ${(t ? t.clientId : ui.slC) === c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>
+    <label class="f">عملت إيه؟</label><input class="inp" id="slT" dir="auto" value="${esc(t ? t.title : "")}" placeholder="مثلاً: نزّلت 3 كرييتف جديد على تيك توك">
+    <label class="f">تفاصيل <span class="tiny muted">(اختياري: لينكات، أرقام، ملاحظات)</span></label><textarea class="inp" id="slB" dir="auto" rows="4">${esc(t ? t.brief || "" : "")}</textarea>
+    <div class="two"><div><label class="f">اليوم</label><input class="inp" type="date" id="slD" value="${dk}"></div>
+      <div style="display:flex;align-items:flex-end"><label class="check" style="margin:0 0 8px"><input type="checkbox" id="slDone" ${done ? "checked" : ""}> خلصتها</label></div></div>
+    <p class="tiny muted" style="margin:8px 0 0">هتظهر لزياد في Today باسمك.</p>
+    <div class="actions">${t ? `<button class="btn ghost danger sm" onclick="delSelfTask('${t.id}')">🗑 امسح</button>` : ""}<span class="spacer"></span><button class="btn" onclick="closeModal()">إلغاء</button><button class="btn primary" id="slBtn" onclick="saveSelfTask('${id || ""}')">حفظ</button></div>`);
+  setTimeout(() => { const i = $("#slT"); if (i) i.focus(); }, 50);
+}
+async function saveSelfTask(id){
+  const title = $("#slT").value.trim(), date = $("#slD").value, cid = $("#slC").value || null, done = $("#slDone").checked;
+  if (!title) return toast("اكتب عملت إيه"); if (!date) return toast("اختار اليوم");
+  const old = id ? tasks.find(x => x.id === id) : null;
+  const row = { client_id:cid, assignee_id:me.id, created_by:me.id, title, kind:null, repeat:"once", days:[], date, brief: $("#slB").value.trim() || null, needs_review:false, skip_friday:false, paused:false };
+  $("#slBtn").disabled = true;
+  try {
+    let tid = id;
+    if (id) { await q(sb.from("tasks").update(row).eq("id", id), "selfupd"); Object.assign(old, mapTask({ ...row, id, created:old.created })); if (old.date !== date || !done) await setDone(id, old.date, false); }
+    else { const [r] = await q(sb.from("tasks").insert(row).select(), "selfins"); tasks.push(mapTask(r)); tid = r.id; }
+    if (done) await setDone(tid, date, true);
+    ui.slC = cid; ui.date = date; closeModal(); render(); toast("اتسجّلت ✓");
+  } catch(e){ $("#slBtn").disabled = false; toast("ماتحفظتش: " + (e.message || e)); }
+}
+async function delSelfTask(id){ if (!confirm2("تمسح التاسك ده؟")) return;
+  try { await q(sb.from("tasks").delete().eq("id", id), "selfdel"); tasks = tasks.filter(x => x.id !== id); closeModal(); render(); toast("اتمسحت"); } catch(e){ toast("ماتمسحتش: " + (e.message || e)); } }
